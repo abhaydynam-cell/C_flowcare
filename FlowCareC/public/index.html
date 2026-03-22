@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>FlowCare — C + WebAssembly</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Barlow:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--bg:#0a0e14;--surface:#111620;--surface2:#181f2e;--border:#1e2a3a;--accent:#00d4ff;--critical:#ff3b5c;--warning:#ffb800;--safe:#00e676;--text:#e2eaf4;--muted:#5a7090;--mono:'Space Mono',monospace;--sans:'Barlow',sans-serif;}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);min-height:100vh;overflow-x:hidden;}
+body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(rgba(0,212,255,0.03) 1px,transparent 1px),linear-gradient(90deg,rgba(0,212,255,0.03) 1px,transparent 1px);background-size:40px 40px;pointer-events:none;z-index:0;}
+header{position:sticky;top:0;z-index:50;border-bottom:1px solid var(--border);background:rgba(10,14,20,0.97);backdrop-filter:blur(12px);padding:0 24px;display:flex;align-items:center;justify-content:space-between;height:60px;}
+.logo{display:flex;align-items:center;gap:10px;}
+.logo img{width:34px;height:34px;object-fit:contain;filter:drop-shadow(0 0 8px rgba(0,212,255,0.7));}
+.logo-text{font-size:20px;font-weight:900;}.logo-text span{color:var(--accent);}
+.logo-sub{font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:2px;text-transform:uppercase;}
+.badge-c{font-family:var(--mono);font-size:10px;color:#ff9500;border:1px solid #ff9500;padding:3px 10px;letter-spacing:1px;}
+.badge-live{font-family:var(--mono);font-size:10px;color:var(--safe);border:1px solid var(--safe);padding:3px 10px;letter-spacing:2px;animation:blink 2s step-start infinite;}
+@keyframes blink{50%{opacity:0.4;}}
+.header-right{display:flex;align-items:center;gap:10px;}
+nav{position:sticky;top:60px;z-index:40;background:rgba(10,14,20,0.97);backdrop-filter:blur(12px);border-bottom:1px solid var(--border);padding:0 24px;display:flex;gap:0;overflow-x:auto;}
+.tab{font-family:var(--sans);font-weight:700;font-size:12px;letter-spacing:0.5px;padding:14px 18px;border:none;background:transparent;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;text-transform:uppercase;white-space:nowrap;transition:all 0.2s;}
+.tab:hover{color:var(--text);}.tab.active{color:var(--accent);border-bottom-color:var(--accent);}
+main{position:relative;z-index:1;max-width:1400px;margin:0 auto;padding:28px 24px;}
+.page{display:none;}.page.active{display:block;}
+/* HERO */
+.hero{display:flex;align-items:center;gap:40px;background:var(--surface);border:1px solid var(--border);padding:28px 36px;margin-bottom:28px;position:relative;overflow:hidden;}
+.hero::before{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 80% 50%,rgba(0,212,255,0.07),transparent 70%);pointer-events:none;}
+.hero-img{width:130px;height:130px;object-fit:contain;filter:drop-shadow(0 0 20px rgba(0,212,255,0.5));animation:float 4s ease-in-out infinite;flex-shrink:0;}
+@keyframes float{0%,100%{transform:translateY(0);}50%{transform:translateY(-10px);}}
+.hero-title{font-size:32px;font-weight:900;letter-spacing:-1px;line-height:1.1;margin-bottom:8px;}
+.hero-title span{color:var(--accent);}
+.hero-desc{font-size:14px;color:var(--muted);line-height:1.6;max-width:460px;margin-bottom:14px;}
+.hero-tags{display:flex;gap:8px;flex-wrap:wrap;}
+.hero-tag{font-family:var(--mono);font-size:10px;letter-spacing:1px;padding:4px 12px;border:1px solid var(--border);color:var(--muted);text-transform:uppercase;}
+.hero-tag.c{border-color:#ff9500;color:#ff9500;}
+.hero-tag.accent{border-color:var(--accent);color:var(--accent);}
+/* STATS */
+.stats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px;}
+.stat-card{background:var(--surface);border:1px solid var(--border);padding:20px;position:relative;overflow:hidden;transition:transform 0.2s,border-color 0.2s;}
+.stat-card:hover{transform:translateY(-2px);border-color:var(--accent);}
+.stat-card::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;}
+.stat-card.total::before{background:var(--accent);}.stat-card.critical::before{background:var(--critical);}
+.stat-card.warning::before{background:var(--warning);}.stat-card.safe::before{background:var(--safe);}
+.stat-label{font-family:var(--mono);font-size:10px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);margin-bottom:10px;}
+.stat-value{font-size:44px;font-weight:900;line-height:1;margin-bottom:4px;}
+.stat-card.total .stat-value{color:var(--accent);}.stat-card.critical .stat-value{color:var(--critical);}
+.stat-card.warning .stat-value{color:var(--warning);}.stat-card.safe .stat-value{color:var(--safe);}
+.stat-desc{font-size:12px;color:var(--muted);}
+/* TOOLBAR */
+.toolbar{display:flex;gap:10px;margin-bottom:20px;flex-wrap:wrap;align-items:center;}
+.search-box{flex:1;min-width:200px;background:var(--surface);border:1px solid var(--border);color:var(--text);font-family:var(--mono);font-size:12px;padding:10px 14px;outline:none;transition:border-color 0.2s;}
+.search-box::placeholder{color:var(--muted);}.search-box:focus{border-color:var(--accent);}
+.btn{font-family:var(--sans);font-weight:700;font-size:12px;letter-spacing:0.5px;padding:10px 18px;border:none;cursor:pointer;text-transform:uppercase;transition:all 0.15s;white-space:nowrap;}
+.btn-primary{background:var(--accent);color:var(--bg);}.btn-primary:hover{background:#33ddff;transform:translateY(-1px);}
+.btn-danger{background:transparent;color:var(--critical);border:1px solid var(--critical);}.btn-danger:hover{background:var(--critical);color:#fff;}
+.btn-ghost{background:transparent;color:var(--text);border:1px solid var(--border);}.btn-ghost:hover{border-color:var(--accent);color:var(--accent);}
+.btn-warning{background:var(--warning);color:var(--bg);}.btn-sm{padding:6px 12px;font-size:11px;}
+/* TABLE */
+.table-wrap{background:var(--surface);border:1px solid var(--border);overflow:auto;margin-bottom:24px;}
+table{width:100%;border-collapse:collapse;}
+thead tr{border-bottom:1px solid var(--border);background:var(--surface2);}
+th{font-family:var(--mono);font-size:10px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);padding:12px 14px;text-align:left;white-space:nowrap;}
+tbody tr{border-bottom:1px solid rgba(30,42,58,0.5);transition:background 0.15s;animation:rowIn 0.3s ease both;}
+@keyframes rowIn{from{opacity:0;transform:translateX(-8px);}to{opacity:1;transform:translateX(0);}}
+tbody tr:hover{background:rgba(0,212,255,0.04);}
+td{padding:12px 14px;font-size:13px;white-space:nowrap;}
+.id-cell{font-family:var(--mono);font-size:12px;color:var(--accent);font-weight:700;}
+.badge{display:inline-block;font-family:var(--mono);font-size:10px;letter-spacing:1px;padding:3px 8px;font-weight:700;text-transform:uppercase;}
+.badge-critical{background:rgba(255,59,92,0.15);color:var(--critical);border:1px solid rgba(255,59,92,0.4);}
+.badge-warning{background:rgba(255,184,0,0.15);color:var(--warning);border:1px solid rgba(255,184,0,0.4);}
+.badge-safe{background:rgba(0,230,118,0.1);color:var(--safe);border:1px solid rgba(0,230,118,0.3);}
+.usage-HIGH{color:var(--critical);font-weight:700;}.usage-MEDIUM{color:var(--warning);font-weight:600;}.usage-LOW{color:var(--safe);}
+.cond-POOR{color:var(--critical);font-weight:700;}.cond-FAIR{color:var(--warning);}.cond-GOOD{color:var(--safe);}
+.score-wrap{display:flex;align-items:center;gap:8px;}
+.score-bar{height:4px;background:var(--border);flex:1;min-width:50px;}
+.score-fill{height:100%;transition:width 0.6s;}
+.score-num{font-family:var(--mono);font-size:11px;min-width:38px;}
+.actions{display:flex;gap:5px;}
+/* SECTION */
+.section-header{display:flex;align-items:baseline;gap:10px;margin-bottom:14px;}
+.section-title{font-size:17px;font-weight:800;letter-spacing:-0.3px;}
+.section-count{font-family:var(--mono);font-size:11px;color:var(--muted);}
+/* MODAL */
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:100;backdrop-filter:blur(4px);}
+.modal-overlay.open{display:flex;align-items:center;justify-content:center;animation:fadeIn 0.2s ease;}
+@keyframes fadeIn{from{opacity:0;}to{opacity:1;}}
+.modal{background:var(--surface);border:1px solid var(--border);padding:28px;width:100%;max-width:460px;position:relative;animation:slideUp 0.25s ease;}
+@keyframes slideUp{from{transform:translateY(20px);opacity:0;}to{transform:translateY(0);opacity:1;}}
+.modal-title{font-size:18px;font-weight:800;letter-spacing:-0.5px;margin-bottom:20px;}
+.modal-title span{color:var(--accent);}
+.form-group{margin-bottom:14px;}
+label{display:block;font-family:var(--mono);font-size:10px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);margin-bottom:5px;}
+input,select{width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);font-family:var(--sans);font-size:13px;padding:9px 12px;outline:none;transition:border-color 0.2s;appearance:none;}
+input:focus,select:focus{border-color:var(--accent);}
+select option{background:var(--surface2);}
+.modal-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:20px;}
+.close-btn{position:absolute;top:14px;right:14px;background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;line-height:1;}
+.close-btn:hover{color:var(--text);}
+/* CHARTS */
+.charts-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:24px;}
+.chart-card{background:var(--surface);border:1px solid var(--border);padding:20px;}
+.chart-title{font-family:var(--mono);font-size:11px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);margin-bottom:16px;}
+.chart-wrap{position:relative;height:200px;}
+/* HISTORY */
+.history-entry{display:flex;gap:14px;padding:14px 0;border-bottom:1px solid rgba(30,42,58,0.5);}
+.history-icon{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:14px;flex-shrink:0;}
+.history-icon.ADDED{background:rgba(0,230,118,0.15);border:1px solid rgba(0,230,118,0.3);}
+.history-icon.UPDATED{background:rgba(0,212,255,0.15);border:1px solid rgba(0,212,255,0.3);}
+.history-icon.DELETED{background:rgba(255,59,92,0.15);border:1px solid rgba(255,59,92,0.3);}
+.history-icon.SERVICED{background:rgba(255,184,0,0.15);border:1px solid rgba(255,184,0,0.3);}
+.history-icon.ALERT_CHECK{background:rgba(255,59,92,0.15);border:1px solid rgba(255,59,92,0.3);}
+.history-content{flex:1;}
+.history-title{font-size:13px;font-weight:700;margin-bottom:3px;}
+.history-detail{font-size:12px;color:var(--muted);}
+.history-time{font-family:var(--mono);font-size:10px;color:var(--muted);white-space:nowrap;}
+/* SCHEDULE */
+.schedule-row td:first-child{font-family:var(--mono);color:var(--accent);font-size:12px;}
+/* TOAST */
+#toast{position:fixed;bottom:24px;right:24px;background:var(--surface2);border-left:3px solid var(--accent);color:var(--text);padding:12px 18px;font-size:13px;font-weight:600;z-index:999;transform:translateX(120%);transition:transform 0.3s ease;max-width:280px;}
+#toast.show{transform:translateX(0);}#toast.error{border-color:var(--critical);}
+/* LOADING */
+.wasm-loading{display:flex;flex-direction:column;align-items:center;justify-content:center;height:60vh;gap:16px;}
+.spinner{display:inline-block;width:40px;height:40px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin 0.7s linear infinite;}
+@keyframes spin{to{transform:rotate(360deg);}}
+.wasm-badge{font-family:var(--mono);font-size:10px;color:#ff9500;border:1px solid #ff9500;padding:3px 10px;letter-spacing:1px;margin-top:8px;}
+/* EMPTY */
+.empty{text-align:center;padding:50px 20px;color:var(--muted);font-size:13px;}
+@media(max-width:768px){.stats-grid{grid-template-columns:repeat(2,1fr);}.charts-grid{grid-template-columns:1fr;}.hero{flex-direction:column;}.hero-img{width:100px;height:100px;}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <img src="cooler.png" alt="FlowCare"/>
+    <div>
+      <div class="logo-text">Flow<span>Care</span></div>
+      <div class="logo-sub">C + WebAssembly</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="badge-c">⚡ C / WASM</div>
+    <div class="badge-live">● LIVE</div>
+    <button class="btn btn-primary" onclick="openModal()">+ Add Cooler</button>
+  </div>
+</header>
+
+<nav>
+  <button class="tab active" onclick="showPage('dashboard')">📊 Dashboard</button>
+  <button class="tab" onclick="showPage('coolers')">💧 Coolers</button>
+  <button class="tab" onclick="showPage('analytics')">📈 Analytics</button>
+  <button class="tab" onclick="showPage('schedule')">📅 Schedule</button>
+  <button class="tab" onclick="showPage('history')">📋 History</button>
+  <button class="tab" onclick="showPage('alerts')">🔔 Alerts</button>
+</nav>
+
+<main id="appMain">
+  <!-- Loading screen while WASM initializes -->
+  <div class="wasm-loading" id="loadingScreen">
+    <div class="spinner"></div>
+    <div style="font-weight:700;font-size:16px;">Initializing C Engine</div>
+    <div style="color:var(--muted);font-size:13px;">Compiling WebAssembly module...</div>
+    <div class="wasm-badge">POWERED BY C</div>
+  </div>
+
+  <!-- DASHBOARD -->
+  <div class="page" id="page-dashboard">
+    <div class="hero">
+      <img src="cooler.png" class="hero-img" alt="Cooler"/>
+      <div>
+        <div class="hero-title">Smart <span>Water Cooler</span><br/>Monitoring</div>
+        <div class="hero-desc">Core logic written in C, compiled to WebAssembly. Priority Queue, sorting, searching and file I/O all run as native C code in your browser.</div>
+        <div class="hero-tags">
+          <span class="hero-tag c">⚡ C Language</span>
+          <span class="hero-tag c">🔧 WebAssembly</span>
+          <span class="hero-tag accent">● Priority Queue</span>
+          <span class="hero-tag">Predictive Maintenance</span>
+        </div>
+      </div>
+    </div>
+    <div class="stats-grid">
+      <div class="stat-card total"><div class="stat-label">Total Coolers</div><div class="stat-value" id="d-total">—</div><div class="stat-desc">Registered units</div></div>
+      <div class="stat-card critical"><div class="stat-label">Critical</div><div class="stat-value" id="d-critical">—</div><div class="stat-desc">Score ≥ 150</div></div>
+      <div class="stat-card warning"><div class="stat-label">Warning</div><div class="stat-value" id="d-warning">—</div><div class="stat-desc">Score 100–149</div></div>
+      <div class="stat-card safe"><div class="stat-label">Safe</div><div class="stat-value" id="d-safe">—</div><div class="stat-desc">Score &lt; 100</div></div>
+    </div>
+    <div class="section-header"><div class="section-title">Top 5 Most Urgent</div></div>
+    <div class="table-wrap"><table><thead><tr><th>ID</th><th>Location</th><th>Usage</th><th>Condition</th><th>Priority Score</th><th>Status</th><th>Action</th></tr></thead>
+    <tbody id="top5Body"></tbody></table></div>
+  </div>
+
+  <!-- COOLERS -->
+  <div class="page" id="page-coolers">
+    <div class="toolbar">
+      <input class="search-box" id="searchInput" type="text" placeholder="Search by ID or location…" oninput="filterCoolers()"/>
+      <select class="search-box" style="max-width:150px" id="filterUsage" onchange="filterCoolers()">
+        <option value="">All Usage</option>
+        <option value="HIGH">High</option>
+        <option value="MEDIUM">Medium</option>
+        <option value="LOW">Low</option>
+      </select>
+      <select class="search-box" style="max-width:150px" id="filterCond" onchange="filterCoolers()">
+        <option value="">All Condition</option>
+        <option value="POOR">Poor</option>
+        <option value="FAIR">Fair</option>
+        <option value="GOOD">Good</option>
+      </select>
+      <button class="btn btn-ghost" onclick="refreshAll()">↻ Refresh</button>
+      <button class="btn btn-ghost" onclick="exportCSV()">⬇ Export CSV</button>
+    </div>
+    <div class="section-header"><div class="section-title">All Coolers</div><div class="section-count" id="rowCount"></div></div>
+    <div class="table-wrap"><table id="coolerTable">
+      <thead><tr><th>ID</th><th>Location</th><th>Usage</th><th>Condition</th><th>Last Cleaned</th><th>Days</th><th>Priority Score</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody id="coolersBody"></tbody>
+    </table></div>
+  </div>
+
+  <!-- ANALYTICS -->
+  <div class="page" id="page-analytics">
+    <div class="charts-grid">
+      <div class="chart-card"><div class="chart-title">Alert Level Distribution</div><div class="chart-wrap"><canvas id="alertChart"></canvas></div></div>
+      <div class="chart-card"><div class="chart-title">Usage Level Breakdown</div><div class="chart-wrap"><canvas id="usageChart"></canvas></div></div>
+      <div class="chart-card"><div class="chart-title">Condition Breakdown</div><div class="chart-wrap"><canvas id="condChart"></canvas></div></div>
+      <div class="chart-card"><div class="chart-title">Priority Score per Cooler</div><div class="chart-wrap"><canvas id="scoreChart"></canvas></div></div>
+    </div>
+  </div>
+
+  <!-- SCHEDULE -->
+  <div class="page" id="page-schedule">
+    <div class="section-header"><div class="section-title">Maintenance Schedule</div><div class="section-count">Auto-generated by C priority algorithm</div></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Cooler ID</th><th>Location</th><th>Priority Score</th><th>Status</th><th>Due Date</th><th>Assigned To</th></tr></thead>
+      <tbody id="scheduleBody"></tbody>
+    </table></div>
+  </div>
+
+  <!-- HISTORY -->
+  <div class="page" id="page-history">
+    <div class="toolbar">
+      <input class="search-box" id="historyFilter" type="text" placeholder="Filter by Cooler ID…" oninput="loadHistory()"/>
+      <button class="btn btn-ghost" onclick="loadHistory()">↻ Refresh</button>
+    </div>
+    <div class="section-header"><div class="section-title">Maintenance History</div></div>
+    <div id="historyList"></div>
+  </div>
+
+  <!-- ALERTS -->
+  <div class="page" id="page-alerts">
+    <div class="hero" style="margin-bottom:24px">
+      <img src="cooler.png" class="hero-img" style="width:90px;height:90px" alt=""/>
+      <div>
+        <div class="hero-title" style="font-size:24px">Alert <span>Center</span></div>
+        <div class="hero-desc">Run an alert check using the C priority engine. Coolers scoring ≥150 are CRITICAL, ≥100 are WARNING.</div>
+        <div style="display:flex;gap:10px;margin-top:12px">
+          <button class="btn btn-warning" onclick="runAlertCheck()">🔔 Run Alert Check</button>
+        </div>
+      </div>
+    </div>
+    <div id="alertResults"></div>
+  </div>
+</main>
+
+<!-- ADD/EDIT MODAL -->
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal">
+    <button class="close-btn" onclick="closeModal()">✕</button>
+    <div class="modal-title" id="modalTitle">Add <span>Cooler</span></div>
+    <div class="form-group"><label>Cooler ID</label><input type="text" id="fId" placeholder="e.g. C009"/></div>
+    <div class="form-group"><label>Location</label><input type="text" id="fLocation" placeholder="e.g. Block-E 2nd Floor"/></div>
+    <div class="form-group"><label>Usage Level</label>
+      <select id="fUsage"><option value="1">Low</option><option value="2" selected>Medium</option><option value="3">High</option></select></div>
+    <div class="form-group"><label>Condition</label>
+      <select id="fCondition"><option value="1" selected>Good</option><option value="2">Fair</option><option value="3">Poor</option></select></div>
+    <div class="form-group"><label>Last Cleaning Date</label><input type="date" id="fDate"/></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveCooler()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- SERVICE MODAL -->
+<div class="modal-overlay" id="serviceOverlay">
+  <div class="modal">
+    <button class="close-btn" onclick="closeServiceModal()">✕</button>
+    <div class="modal-title">Mark <span>Serviced</span></div>
+    <input type="hidden" id="serviceId"/>
+    <div class="form-group"><label>New Condition After Service</label>
+      <select id="serviceCondition"><option value="1">Good</option><option value="2">Fair</option><option value="3">Poor</option></select></div>
+    <div class="form-group"><label>Performed By</label><input type="text" id="serviceBy" value="Technician"/></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeServiceModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="confirmService()">✓ Mark Serviced</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<!-- Load the compiled WebAssembly module -->
+<script src="flowcare.js"></script>
+<script>
+// ── State ─────────────────────────────────────────────────────────────────────
+let allCoolers = [];
+let editingId  = null;
+let charts     = {};
+let wasmReady  = false;
+
+// ── WebAssembly Init ──────────────────────────────────────────────────────────
+Module.onRuntimeInitialized = function() {
+  // Bind C functions
+  window.fc = {
+    init:           Module.cwrap('fc_init',           null,         []),
+    getCoolers:     Module.cwrap('fc_get_coolers',     'string',     []),
+    getCooler:      Module.cwrap('fc_get_cooler',      'string',     ['string']),
+    addCooler:      Module.cwrap('fc_add_cooler',      'string',     ['string','string','number','number','string']),
+    updateCooler:   Module.cwrap('fc_update_cooler',   'string',     ['string','string','number','number','string']),
+    deleteCooler:   Module.cwrap('fc_delete_cooler',   'string',     ['string']),
+    serviceCooler:  Module.cwrap('fc_service_cooler',  'string',     ['string','number','string']),
+    getStats:       Module.cwrap('fc_get_stats',       'string',     []),
+    getHistory:     Module.cwrap('fc_get_history',     'string',     ['string']),
+    getSchedule:    Module.cwrap('fc_get_schedule',    'string',     []),
+    runAlerts:      Module.cwrap('fc_run_alerts',      'string',     []),
+    exportCSV:      Module.cwrap('fc_export_csv',      'string',     []),
+    searchLocation: Module.cwrap('fc_search_location', 'string',     ['string']),
+  };
+
+  fc.init();
+  wasmReady = true;
+
+  document.getElementById('loadingScreen').style.display = 'none';
+  document.getElementById('page-dashboard').classList.add('active');
+
+  refreshAll();
+  console.log('✅ FlowCare C/WASM engine ready!');
+};
+
+// ── Page Navigation ───────────────────────────────────────────────────────────
+function showPage(name) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('page-' + name).classList.add('active');
+  event.target.classList.add('active');
+
+  if (name === 'analytics')  loadAnalytics();
+  if (name === 'schedule')   loadSchedule();
+  if (name === 'history')    loadHistory();
+  if (name === 'alerts')     loadAlertPage();
+}
+
+// ── Refresh All ───────────────────────────────────────────────────────────────
+function refreshAll() {
+  if (!wasmReady) return;
+  allCoolers = JSON.parse(fc.getCoolers());
+  renderStats();
+  renderTop5();
+  renderCoolersTable(allCoolers);
+}
+
+// ── Stats ─────────────────────────────────────────────────────────────────────
+function renderStats() {
+  const stats = JSON.parse(fc.getStats());
+  animateCount('d-total',    stats.total);
+  animateCount('d-critical', stats.critical);
+  animateCount('d-warning',  stats.warning);
+  animateCount('d-safe',     stats.safe);
+}
+
+// ── Top 5 ─────────────────────────────────────────────────────────────────────
+function renderTop5() {
+  const tbody = document.getElementById('top5Body');
+  const top5  = allCoolers.slice(0, 5);
+  tbody.innerHTML = top5.map(c => `
+    <tr>
+      <td class="id-cell">${c.id}</td>
+      <td>${c.location}</td>
+      <td class="usage-${c.usageLevel}">${c.usageLevel}</td>
+      <td class="cond-${c.condition}">${c.condition}</td>
+      <td><div class="score-wrap"><div class="score-bar"><div class="score-fill" style="width:${Math.min(c.priorityScore/3,100)}%;background:${c.alertLevel==='CRITICAL'?'var(--critical)':c.alertLevel==='WARNING'?'var(--warning)':'var(--safe)'}"></div></div><span class="score-num">${c.priorityScore}</span></div></td>
+      <td><span class="badge badge-${c.alertLevel.toLowerCase()}">${c.alertLevel}</span></td>
+      <td><button class="btn btn-ghost btn-sm" onclick="openServiceModal('${c.id}')">✓ Service</button></td>
+    </tr>`).join('');
+}
+
+// ── Coolers Table ─────────────────────────────────────────────────────────────
+function renderCoolersTable(data) {
+  const tbody = document.getElementById('coolersBody');
+  document.getElementById('rowCount').textContent = data.length + ' records';
+  if (!data.length) { tbody.innerHTML = '<tr><td colspan="9" class="empty">No coolers found</td></tr>'; return; }
+  tbody.innerHTML = data.map((c,i) => `
+    <tr style="animation-delay:${i*25}ms">
+      <td class="id-cell">${c.id}</td>
+      <td>${c.location}</td>
+      <td class="usage-${c.usageLevel}">${c.usageLevel}</td>
+      <td class="cond-${c.condition}">${c.condition}</td>
+      <td>${c.lastCleaningDate}</td>
+      <td style="font-family:var(--mono);font-size:12px">${c.daysSinceClean}d</td>
+      <td><div class="score-wrap"><div class="score-bar"><div class="score-fill" style="width:${Math.min(c.priorityScore/3,100)}%;background:${c.alertLevel==='CRITICAL'?'var(--critical)':c.alertLevel==='WARNING'?'var(--warning)':'var(--safe)'}"></div></div><span class="score-num">${c.priorityScore}</span></div></td>
+      <td><span class="badge badge-${c.alertLevel.toLowerCase()}">${c.alertLevel}</span></td>
+      <td><div class="actions">
+        <button class="btn btn-ghost btn-sm" onclick="editCooler('${c.id}')">Edit</button>
+        <button class="btn btn-ghost btn-sm" onclick="openServiceModal('${c.id}')">✓</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteCooler('${c.id}')">Del</button>
+      </div></td>
+    </tr>`).join('');
+}
+
+function filterCoolers() {
+  const q     = document.getElementById('searchInput').value.toLowerCase();
+  const usage = document.getElementById('filterUsage').value;
+  const cond  = document.getElementById('filterCond').value;
+  const filtered = allCoolers.filter(c =>
+    (!q    || c.id.toLowerCase().includes(q) || c.location.toLowerCase().includes(q)) &&
+    (!usage || c.usageLevel === usage) &&
+    (!cond  || c.condition  === cond));
+  renderCoolersTable(filtered);
+}
+
+// ── Analytics ─────────────────────────────────────────────────────────────────
+function loadAnalytics() {
+  const stats = JSON.parse(fc.getStats());
+
+  const chartDefaults = {
+    plugins: { legend: { labels: { color: '#5a7090', font: { family: 'Space Mono', size: 11 } } } }
+  };
+
+  makeChart('alertChart', 'doughnut',
+    ['Critical','Warning','Safe'],
+    [stats.critical, stats.warning, stats.safe],
+    ['#ff3b5c','#ffb800','#00e676']);
+
+  makeChart('usageChart', 'bar',
+    ['High','Medium','Low'],
+    [stats.usageBreakdown.HIGH, stats.usageBreakdown.MEDIUM, stats.usageBreakdown.LOW],
+    ['#ff3b5c','#ffb800','#00e676']);
+
+  makeChart('condChart', 'doughnut',
+    ['Poor','Fair','Good'],
+    [stats.condBreakdown.POOR, stats.condBreakdown.FAIR, stats.condBreakdown.GOOD],
+    ['#ff3b5c','#ffb800','#00e676']);
+
+  const top8 = allCoolers.slice(0, 8);
+  makeChart('scoreChart', 'bar',
+    top8.map(c => c.id),
+    top8.map(c => c.priorityScore),
+    top8.map(c => c.alertLevel==='CRITICAL'?'#ff3b5c':c.alertLevel==='WARNING'?'#ffb800':'#00e676'));
+}
+
+function makeChart(id, type, labels, data, colors) {
+  if (charts[id]) charts[id].destroy();
+  const ctx = document.getElementById(id).getContext('2d');
+  charts[id] = new Chart(ctx, {
+    type,
+    data: {
+      labels,
+      datasets: [{
+        data,
+        backgroundColor: type === 'doughnut' ? colors : colors.map(c => c + '88'),
+        borderColor: colors,
+        borderWidth: 1
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { labels: { color: '#5a7090', font: { family: 'Space Mono', size: 10 } } } },
+      scales: type === 'bar' ? {
+        x: { ticks: { color: '#5a7090' }, grid: { color: '#1e2a3a' } },
+        y: { ticks: { color: '#5a7090' }, grid: { color: '#1e2a3a' } }
+      } : {}
+    }
+  });
+}
+
+// ── Schedule ──────────────────────────────────────────────────────────────────
+function loadSchedule() {
+  const schedule = JSON.parse(fc.getSchedule());
+  document.getElementById('scheduleBody').innerHTML = schedule.map(s => `
+    <tr class="schedule-row">
+      <td>${s.coolerId}</td>
+      <td>${s.location}</td>
+      <td><div class="score-wrap"><span class="score-num">${s.priorityScore}</span></div></td>
+      <td><span class="badge badge-${s.alertLevel.toLowerCase()}">${s.alertLevel}</span></td>
+      <td style="font-family:var(--mono);font-size:12px">${s.dueDate}</td>
+      <td style="color:var(--muted)">${s.assignedTo}</td>
+    </tr>`).join('');
+}
+
+// ── History ───────────────────────────────────────────────────────────────────
+function loadHistory() {
+  const filter = document.getElementById('historyFilter')?.value?.trim() || '';
+  const history = JSON.parse(fc.getHistory(filter));
+  const icons = { ADDED:'✅', UPDATED:'✏️', DELETED:'🗑️', SERVICED:'🔧', ALERT_CHECK:'🔔' };
+  document.getElementById('historyList').innerHTML = history.length
+    ? history.map(e => `
+      <div class="history-entry">
+        <div class="history-icon ${e.action}">${icons[e.action] || '📝'}</div>
+        <div class="history-content">
+          <div class="history-title">${e.action} — <span style="color:var(--accent)">${e.coolerId}</span></div>
+          <div class="history-detail">${e.details} · by ${e.performedBy}</div>
+        </div>
+        <div class="history-time">${e.timestamp.replace('T',' ')}</div>
+      </div>`).join('')
+    : '<div class="empty">No history entries yet.</div>';
+}
+
+// ── Alerts ────────────────────────────────────────────────────────────────────
+function loadAlertPage() {
+  const container = document.getElementById('alertResults');
+  const criticals = allCoolers.filter(c => c.alertLevel === 'CRITICAL');
+  const warnings  = allCoolers.filter(c => c.alertLevel === 'WARNING');
+  if (!criticals.length && !warnings.length) {
+    container.innerHTML = '<div class="empty" style="background:var(--surface);border:1px solid var(--border);padding:40px">✅ All coolers are within safe thresholds!</div>';
+    return;
+  }
+  const rows = [...criticals, ...warnings].map(c => `
+    <tr><td class="id-cell">${c.id}</td><td>${c.location}</td>
+    <td><span class="badge badge-${c.alertLevel.toLowerCase()}">${c.alertLevel}</span></td>
+    <td style="font-family:var(--mono)">${c.priorityScore}</td>
+    <td>${c.daysSinceClean}d</td>
+    <td><button class="btn btn-ghost btn-sm" onclick="openServiceModal('${c.id}')">✓ Service</button></td></tr>`).join('');
+  container.innerHTML = `<div class="table-wrap"><table>
+    <thead><tr><th>ID</th><th>Location</th><th>Status</th><th>Score</th><th>Days Since Clean</th><th>Action</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>`;
+}
+
+function runAlertCheck() {
+  const result = JSON.parse(fc.runAlerts());
+  showToast(result.message);
+  loadAlertPage();
+  loadHistory();
+}
+
+// ── CRUD ──────────────────────────────────────────────────────────────────────
+function openModal(cooler = null) {
+  editingId = cooler ? cooler.id : null;
+  document.getElementById('modalTitle').innerHTML = cooler ? `Edit <span>${cooler.id}</span>` : `Add <span>Cooler</span>`;
+  document.getElementById('fId').value        = cooler?.id || '';
+  document.getElementById('fLocation').value  = cooler?.location || '';
+  document.getElementById('fUsage').value     = cooler ? {'LOW':'1','MEDIUM':'2','HIGH':'3'}[cooler.usageLevel] : '2';
+  document.getElementById('fCondition').value = cooler ? {'GOOD':'1','FAIR':'2','POOR':'3'}[cooler.condition]  : '1';
+  document.getElementById('fDate').value      = cooler?.lastCleaningDate || new Date().toISOString().split('T')[0];
+  document.getElementById('fId').disabled     = !!cooler;
+  document.getElementById('modalOverlay').classList.add('open');
+}
+
+function closeModal() { document.getElementById('modalOverlay').classList.remove('open'); editingId = null; }
+
+function editCooler(id) {
+  const c = allCoolers.find(x => x.id === id);
+  if (c) openModal(c);
+}
+
+function saveCooler() {
+  const id   = document.getElementById('fId').value.trim();
+  const loc  = document.getElementById('fLocation').value.trim();
+  const u    = parseInt(document.getElementById('fUsage').value);
+  const cond = parseInt(document.getElementById('fCondition').value);
+  const date = document.getElementById('fDate').value;
+  if (!id || !loc || !date) { showToast('Fill all fields.', true); return; }
+
+  let result;
+  if (editingId) result = JSON.parse(fc.updateCooler(id, loc, u, cond, date));
+  else           result = JSON.parse(fc.addCooler(id, loc, u, cond, date));
+
+  if (result.error) { showToast(result.error, true); return; }
+  closeModal();
+  showToast(editingId ? `Cooler ${id} updated!` : `Cooler ${id} added!`);
+  refreshAll();
+}
+
+function deleteCooler(id) {
+  if (!confirm(`Delete cooler ${id}?`)) return;
+  const result = JSON.parse(fc.deleteCooler(id));
+  if (result.error) { showToast(result.error, true); return; }
+  showToast(`Cooler ${id} deleted.`);
+  refreshAll();
+}
+
+// ── Service Modal ─────────────────────────────────────────────────────────────
+function openServiceModal(id) {
+  document.getElementById('serviceId').value = id;
+  document.getElementById('serviceOverlay').classList.add('open');
+}
+function closeServiceModal() { document.getElementById('serviceOverlay').classList.remove('open'); }
+function confirmService() {
+  const id   = document.getElementById('serviceId').value;
+  const cond = parseInt(document.getElementById('serviceCondition').value);
+  const by   = document.getElementById('serviceBy').value.trim() || 'Technician';
+  const r    = JSON.parse(fc.serviceCooler(id, cond, by));
+  if (r.error) { showToast(r.error, true); return; }
+  closeServiceModal();
+  showToast(`Cooler ${id} marked as serviced!`);
+  refreshAll();
+}
+
+// ── Export CSV ────────────────────────────────────────────────────────────────
+function exportCSV() {
+  const csv  = fc.exportCSV();
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href = url; a.download = 'flowcare-report.csv'; a.click();
+  URL.revokeObjectURL(url);
+  showToast('CSV exported!');
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function animateCount(id, target) {
+  const el = document.getElementById(id);
+  const cur = parseInt(el.textContent) || 0;
+  let val = cur;
+  const step = Math.max(1, Math.ceil(Math.abs(target - cur) / 12));
+  const interval = setInterval(() => {
+    val += val < target ? step : -step;
+    if (Math.abs(val - target) <= step) { val = target; clearInterval(interval); }
+    el.textContent = val;
+  }, 40);
+}
+
+let toastTimer;
+function showToast(msg, isError = false) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'show' + (isError ? ' error' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.className = ''; }, 3000);
+}
+
+document.getElementById('modalOverlay').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
+document.getElementById('serviceOverlay').addEventListener('click', e => { if (e.target === e.currentTarget) closeServiceModal(); });
+</script>
+</body>
+</html>
